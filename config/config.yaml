@@ -1,0 +1,104 @@
+# ============================================================
+#  CropSense — Central Configuration
+# ============================================================
+
+project:
+  name: "CropSense"
+  version: "1.0.0"
+  description: "Satellite-Based Crop Health Monitoring System"
+  gee_project_id: "winged-guild-460605-u6"
+
+# ─── Region of Interest ──────────────────────────────────────
+# Default: Gujarat, India (change to your target district)
+roi:
+  name: "Gujarat_Pilot"
+  bbox: [70.5, 21.5, 74.5, 24.5]
+  weather_grid_step: 0.5   # Coarse weather grid — 100 points only
+# ─── Temporal Coverage ───────────────────────────────────────
+time:
+  start_date: "2023-01-01"
+  end_date:   "2023-12-31"
+  # For model training use 2020-2023; for inference use recent 90 days
+
+# ─── Sentinel-2 Settings ─────────────────────────────────────
+sentinel2:
+  collection: "COPERNICUS/S2_SR_HARMONIZED"   # Surface Reflectance
+  cloud_cover_threshold: 20                    # Max % cloud cover per image
+  bands:
+    - "B2"   # Blue       (490 nm)
+    - "B3"   # Green      (560 nm)
+    - "B4"   # Red        (665 nm)
+    - "B5"   # Red Edge 1 (705 nm)
+    - "B6"   # Red Edge 2 (740 nm)
+    - "B7"   # Red Edge 3 (783 nm)
+    - "B8"   # NIR        (842 nm)
+    - "B8A"  # NIR narrow (865 nm)
+    - "B11"  # SWIR 1     (1610 nm)
+    - "B12"  # SWIR 2     (2190 nm)
+    - "SCL"  # Scene Classification (for masking)
+  scale: 10                                    # Export resolution in metres
+  patch_size: 64                               # Spatial patch size (pixels)
+
+# ─── Spectral Indices ─────────────────────────────────────────
+spectral_indices:
+  - name: "NDVI"
+    formula: "(NIR - RED) / (NIR + RED)"
+    range: [-1, 1]
+  - name: "EVI"
+    formula: "2.5 * (NIR - RED) / (NIR + 6*RED - 7.5*BLUE + 1)"
+    range: [-1, 1]
+  - name: "LSWI"
+    formula: "(NIR - SWIR1) / (NIR + SWIR1)"
+    range: [-1, 1]
+  - name: "SAVI"
+    formula: "1.5 * (NIR - RED) / (NIR + RED + 0.5)"
+    range: [-1.5, 1.5]
+  - name: "NDRE"
+    formula: "(NIR - RedEdge1) / (NIR + RedEdge1)"
+    range: [-1, 1]
+  - name: "NDWI"
+    formula: "(GREEN - NIR) / (GREEN + NIR)"
+    range: [-1, 1]
+
+# ─── Weather (Open-Meteo) ─────────────────────────────────────
+weather:
+  variables:
+    - "temperature_2m_max"
+    - "temperature_2m_min"
+    - "precipitation_sum"
+    - "et0_fao_evapotranspiration"
+    - "shortwave_radiation_sum"
+    - "windspeed_10m_max"
+    - "relative_humidity_2m_max"
+    - "relative_humidity_2m_min"
+  window_days: 30
+
+# ─── Soil (ISRIC SoilGrids) ──────────────────────────────────
+soil:
+  properties:
+    - "clay"          # Clay content (%)
+    - "sand"          # Sand content (%)
+    - "silt"          # Silt content (%)
+    - "phh2o"         # pH in H2O
+    - "soc"           # Soil Organic Carbon (g/kg)
+    - "bdod"          # Bulk Density (cg/cm³)
+    - "nitrogen"      # Total Nitrogen (cg/kg)
+    - "cec"           # Cation Exchange Capacity
+  depth: "0-5cm"
+
+# ─── Dataset ─────────────────────────────────────────────────
+dataset:
+  train_ratio: 0.70
+  val_ratio:   0.15
+  test_ratio:  0.15
+  sequence_length: 12   # Number of time steps (satellite revisits) per sample
+  label_lag_days: 14    # Predict stress N days ahead
+
+# ─── Paths ───────────────────────────────────────────────────
+paths:
+  raw_sentinel2:  "data/raw/sentinel2/"
+  raw_weather:    "data/raw/weather/"
+  raw_soil:       "data/raw/soil/"
+  processed:      "data/processed/"
+  fields_geojson: "data/raw/fields.geojson"
+  logs:           "logs/"

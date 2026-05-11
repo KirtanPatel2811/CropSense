@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CropSense — Crop Health Monitor</title>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family:'Segoe UI',sans-serif; background:#0f172a; color:#e2e8f0; height:100vh; display:flex; flex-direction:column; }
+
+  /* ── Header ── */
+  header { background:#1e293b; padding:14px 24px; display:flex; align-items:center; gap:12px; border-bottom:1px solid #334155; }
+  header .logo { font-size:1.4rem; font-weight:700; color:#4ade80; }
+  header .subtitle { font-size:0.85rem; color:#94a3b8; }
+  header .badge { margin-left:auto; background:#166534; color:#4ade80; padding:4px 12px; border-radius:20px; font-size:0.78rem; font-weight:600; }
+
+  /* ── Layout ── */
+  .app { display:flex; flex:1; overflow:hidden; }
+  #map { flex:1; min-height:100%; background:#1a2744; }
+
+  /* ── Sidebar ── */
+  .sidebar { width:380px; background:#1e293b; display:flex; flex-direction:column; border-left:1px solid #334155; overflow-y:auto; }
+
+  /* ── Search Panel ── */
+  .search-panel { padding:20px; border-bottom:1px solid #334155; }
+  .search-panel h3 { font-size:0.85rem; color:#94a3b8; text-transform:uppercase; letter-spacing:0.05em; margin-bottom:12px; }
+  .coord-row { display:flex; gap:8px; margin-bottom:10px; }
+  .coord-row input { flex:1; background:#0f172a; border:1px solid #334155; color:#e2e8f0; padding:10px 12px; border-radius:8px; font-size:0.9rem; }
+  .coord-row input:focus { outline:none; border-color:#4ade80; }
+  .btn-predict { width:100%; background:#16a34a; color:white; border:none; padding:12px; border-radius:8px; font-size:0.95rem; font-weight:600; cursor:pointer; transition:background 0.2s; }
+  .btn-predict:hover { background:#15803d; }
+  .btn-predict:disabled { background:#334155; color:#64748b; cursor:not-allowed; }
+  .hint { font-size:0.78rem; color:#64748b; margin-top:8px; }
+
+  /* ── Result Panel ── */
+  .result-panel { padding:20px; border-bottom:1px solid #334155; display:none; }
+  .health-score-ring { text-align:center; margin-bottom:20px; }
+  .score-circle { width:120px; height:120px; border-radius:50%; margin:0 auto 12px; display:flex; flex-direction:column; align-items:center; justify-content:center; border:6px solid; }
+  .score-value { font-size:2rem; font-weight:800; }
+  .score-label { font-size:0.75rem; color:#94a3b8; }
+  .stress-badge { display:inline-block; padding:6px 20px; border-radius:20px; font-weight:700; font-size:1rem; margin-bottom:16px; }
+
+  /* ── Prob Bars ── */
+  .prob-bars { margin-bottom:16px; }
+  .prob-row { display:flex; align-items:center; gap:8px; margin-bottom:8px; }
+  .prob-label { width:75px; font-size:0.8rem; color:#94a3b8; }
+  .prob-bar-bg { flex:1; background:#0f172a; border-radius:4px; height:8px; }
+  .prob-bar-fill { height:8px; border-radius:4px; transition:width 0.6s ease; }
+  .prob-val { width:40px; font-size:0.8rem; text-align:right; color:#e2e8f0; }
+
+  /* ── NDVI Chart ── */
+  .chart-section { margin-bottom:16px; }
+  .section-title { font-size:0.78rem; color:#94a3b8; text-transform:uppercase; letter-spacing:0.05em; margin-bottom:8px; }
+  .chart-wrap { background:#0f172a; border-radius:8px; padding:12px; height:140px; }
+
+  /* ── Attention ── */
+  .attention-bars { display:flex; gap:3px; height:40px; align-items:flex-end; background:#0f172a; border-radius:8px; padding:8px; }
+  .att-bar { flex:1; background:#4ade80; border-radius:2px 2px 0 0; transition:height 0.5s; min-height:4px; }
+
+  /* ── Recommendations ── */
+  .recs-panel { padding:20px; }
+  .recs-panel h3 { font-size:0.85rem; color:#94a3b8; text-transform:uppercase; letter-spacing:0.05em; margin-bottom:12px; }
+  .rec-item { background:#0f172a; border-radius:8px; padding:10px 12px; margin-bottom:8px; font-size:0.85rem; line-height:1.5; border-left:3px solid #334155; }
+
+  /* ── Loading ── */
+  .loading { text-align:center; padding:40px 20px; display:none; }
+  .spinner { width:40px; height:40px; border:3px solid #334155; border-top-color:#4ade80; border-radius:50%; animation:spin 0.8s linear infinite; margin:0 auto 16px; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+
+  /* ── Map hint ── */
+  .map-hint { position:absolute; bottom:20px; left:50%; transform:translateX(-50%); background:#1e293b; padding:10px 20px; border-radius:20px; font-size:0.85rem; color:#94a3b8; z-index:999; border:1px solid #334155; pointer-events:none; }
+
+  /* ── Model Info ── */
+  .model-info { padding:16px 20px; border-top:1px solid #334155; margin-top:auto; }
+  .info-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .info-card { background:#0f172a; border-radius:8px; padding:10px; text-align:center; }
+  .info-val { font-size:1.1rem; font-weight:700; color:#4ade80; }
+  .info-key { font-size:0.72rem; color:#64748b; margin-top:2px; }
+
+  .marker-pin { background:#16a34a; border:2px solid white; border-radius:50%; width:14px; height:14px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <div class="logo">🌾 CropSense</div>
+    <div class="subtitle">AI-Powered Crop Health Monitoring - Gujarat, India</div>
+  </div>
+  <div class="badge">CNN-LSTM Fusion • Acc 92.76%</div>
+</header>
+
+<div class="app">
+  <!-- Map -->
+  <div style="position:relative;flex:1;">
+    <div id="map"></div>
+    <div class="map-hint" id="mapHint">📍 Click anywhere on the map to analyse crop health</div>
+  </div>
+
+  <!-- Sidebar -->
+  <div class="sidebar">
+
+    <!-- Search -->
+    <div class="search-panel">
+      <h3>📍 Field Location</h3>
+      <div class="coord-row">
+        <input id="latInput" type="number" placeholder="Latitude (e.g. 22.3)" step="0.0001" min="20" max="25"/>
+        <input id="lonInput" type="number" placeholder="Longitude (e.g. 72.8)" step="0.0001" min="68" max="75"/>
+      </div>
+      <button class="btn-predict" id="predictBtn" onclick="runPredict()">
+        🔍 Analyse Crop Health
+      </button>
+      <div class="hint">Or click directly on the map • Gujarat ROI only</div>
+    </div>
+
+    <!-- Loading -->
+    <div class="loading" id="loading">
+      <div class="spinner"></div>
+      <div style="color:#94a3b8;font-size:0.9rem;">Fetching satellite + weather + soil data…</div>
+      <div style="color:#64748b;font-size:0.8rem;margin-top:6px;">This may take 30–60 seconds</div>
+    </div>
+
+    <!-- Result -->
+    <div class="result-panel" id="resultPanel">
+
+      <!-- Health Score -->
+      <div class="health-score-ring">
+        <div class="score-circle" id="scoreCircle">
+          <div class="score-value" id="scoreValue">--</div>
+          <div class="score-label">Health Score</div>
+        </div>
+        <div><span class="stress-badge" id="stressBadge">--</span></div>
+        <div style="font-size:0.8rem;color:#64748b;" id="coordsLabel"></div>
+      </div>
+
+      <!-- Class Probabilities -->
+      <div class="prob-bars">
+        <div class="section-title">Class Probabilities</div>
+        <div class="prob-row">
+          <div class="prob-label">🔴 Stressed</div>
+          <div class="prob-bar-bg"><div class="prob-bar-fill" id="bar0" style="background:#ef4444;width:0%"></div></div>
+          <div class="prob-val" id="val0">0%</div>
+        </div>
+        <div class="prob-row">
+          <div class="prob-label">🟡 Moderate</div>
+          <div class="prob-bar-bg"><div class="prob-bar-fill" id="bar1" style="background:#f59e0b;width:0%"></div></div>
+          <div class="prob-val" id="val1">0%</div>
+        </div>
+        <div class="prob-row">
+          <div class="prob-label">🟢 Healthy</div>
+          <div class="prob-bar-bg"><div class="prob-bar-fill" id="bar2" style="background:#22c55e;width:0%"></div></div>
+          <div class="prob-val" id="val2">0%</div>
+        </div>
+      </div>
+
+      <!-- NDVI Trend Chart -->
+      <div class="chart-section">
+        <div class="section-title">📈 NDVI Trend (12 months)</div>
+        <div class="chart-wrap">
+          <canvas id="ndviChart"></canvas>
+        </div>
+      </div>
+
+      <!-- Temporal Attention -->
+      <div class="chart-section">
+        <div class="section-title">🎯 Model Attention (which months matter most)</div>
+        <div class="attention-bars" id="attBars"></div>
+      </div>
+
+    </div>
+
+    <!-- Recommendations -->
+    <div class="recs-panel" id="recsPanel" style="display:none;">
+      <h3>💡 Recommendations</h3>
+      <div id="recsList"></div>
+    </div>
+
+    <!-- Model Info -->
+    <div class="model-info">
+      <div class="section-title" style="margin-bottom:10px;">Model Performance</div>
+      <div class="info-grid">
+        <div class="info-card"><div class="info-val">92.76%</div><div class="info-key">Accuracy</div></div>
+        <div class="info-card"><div class="info-val">0.919</div><div class="info-key">F1 Score</div></div>
+        <div class="info-card"><div class="info-val">0.598</div><div class="info-key">R²</div></div>
+        <div class="info-card"><div class="info-val">2.2M</div><div class="info-key">Parameters</div></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+// ── Map Setup ─────────────────────────────────────────
+const map = L.map('map', { zoomControl: true, preferCanvas: true }).setView([22.5, 72.0], 7);
+setTimeout(() => map.invalidateSize(), 100);
+
+L.tileLayer('https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png', {
+  maxZoom: 19,
+  attribution: '© OpenStreetMap'
+}).addTo(map);
+
+// Gujarat boundary approx
+const gujaratBounds = [[20.1, 68.1], [24.7, 74.5]];
+L.rectangle(gujaratBounds, {
+  color:'#4ade80', weight:2, fill:false, dashArray:'6,6'
+}).addTo(map).bindTooltip('CropSense Coverage Area — Gujarat, India');
+
+let currentMarker = null;
+let ndviChart     = null;
+
+// ── Map Click ─────────────────────────────────────────
+map.on('click', function(e) {
+  const lat = parseFloat(e.latlng.lat.toFixed(4));
+  const lon = parseFloat(e.latlng.lng.toFixed(4));
+
+  if (lat < 20.1 || lat > 24.7 || lon < 68.1 || lon > 74.5) {
+    alert('Please click within the Gujarat coverage area (green boundary)');
+    return;
+  }
+
+  document.getElementById('latInput').value = lat;
+  document.getElementById('lonInput').value = lon;
+  document.getElementById('mapHint').style.display = 'none';
+
+  if (currentMarker) map.removeLayer(currentMarker);
+  currentMarker = L.circleMarker([lat, lon], {
+    radius: 10, color:'#4ade80', fillColor:'#16a34a',
+    fillOpacity: 0.9, weight: 2
+  }).addTo(map).bindPopup(`📍 ${lat}, ${lon}`).openPopup();
+
+  runPredict(lat, lon);
+});
+
+// ── Run Prediction ────────────────────────────────────
+async function runPredict(lat, lon) {
+  lat = lat || parseFloat(document.getElementById('latInput').value);
+  lon = lon || parseFloat(document.getElementById('lonInput').value);
+
+  if (!lat || !lon) { alert('Please enter coordinates or click on the map'); return; }
+
+  // Show loading
+  document.getElementById('loading').style.display = 'block';
+  document.getElementById('resultPanel').style.display = 'none';
+  document.getElementById('recsPanel').style.display = 'none';
+  document.getElementById('predictBtn').disabled = true;
+
+  try {
+    const resp = await fetch('http://127.0.0.1:8000/predict', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lat, lon })
+    });
+
+    if (!resp.ok) throw new Error(await resp.text());
+    const data = await resp.json();
+    showResults(data);
+
+  } catch (err) {
+    alert('Prediction failed: ' + err.message);
+  } finally {
+    document.getElementById('loading').style.display = 'none';
+    document.getElementById('predictBtn').disabled = false;
+  }
+}
+
+// ── Show Results ──────────────────────────────────────
+function showResults(data) {
+  // Health score
+  const pct    = data.health_percent;
+  const color  = data.stress_color;
+  const circle = document.getElementById('scoreCircle');
+  circle.style.borderColor = color;
+  document.getElementById('scoreValue').textContent  = pct + '%';
+  document.getElementById('scoreValue').style.color  = color;
+  document.getElementById('stressBadge').textContent =
+    data.stress_emoji + ' ' + data.stress_label;
+  document.getElementById('stressBadge').style.background =
+    color + '22';
+  document.getElementById('stressBadge').style.color = color;
+  document.getElementById('coordsLabel').textContent =
+    `📍 ${data.lat}, ${data.lon} • ${data.inference_time_s}s`;
+
+  // Probability bars
+  const probs = data.class_probs;
+  const keys  = ['Stressed','Moderate','Healthy'];
+  keys.forEach((k, i) => {
+    const pct = Math.round(probs[k] * 100);
+    document.getElementById(`bar${i}`).style.width = pct + '%';
+    document.getElementById(`val${i}`).textContent = pct + '%';
+  });
+
+  // NDVI Chart
+  const months = ['Jan','Feb','Mar','Apr','May','Jun',
+                  'Jul','Aug','Sep','Oct','Nov','Dec'];
+  if (ndviChart) ndviChart.destroy();
+  ndviChart = new Chart(document.getElementById('ndviChart'), {
+    type: 'line',
+    data: {
+      labels: months,
+      datasets: [{
+        label: 'NDVI',
+        data: data.ndvi_trend,
+        borderColor: '#4ade80',
+        backgroundColor: '#4ade8022',
+        borderWidth: 2,
+        pointRadius: 3,
+        tension: 0.3,
+        fill: true,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color:'#94a3b8', font:{size:10} },
+             grid: { color:'#1e293b' } },
+        y: { ticks: { color:'#94a3b8', font:{size:10} },
+             grid: { color:'#1e293b' } }
+      }
+    }
+  });
+
+  // Attention bars
+  const attDiv  = document.getElementById('attBars');
+  attDiv.innerHTML = '';
+  const weights = data.sat_attention;
+  const maxW    = Math.max(...weights);
+  weights.forEach((w, i) => {
+    const bar = document.createElement('div');
+    bar.className = 'att-bar';
+    bar.style.height = Math.max(4, (w / maxW) * 32) + 'px';
+    bar.title = `${months[i]}: ${(w*100).toFixed(1)}%`;
+    attDiv.appendChild(bar);
+  });
+
+  // Recommendations
+  const recsList = document.getElementById('recsList');
+  recsList.innerHTML = '';
+  data.recommendations.forEach(rec => {
+    const div = document.createElement('div');
+    div.className = 'rec-item';
+    div.textContent = rec;
+    const borderColors = { '🚨':'#ef4444', '⚠️':'#f59e0b',
+                           '✅':'#22c55e', '📉':'#ef4444',
+                           '📈':'#22c55e', '📅':'#3b82f6' };
+    const emoji = rec.charAt(0) + rec.charAt(1);
+    div.style.borderLeftColor = borderColors[emoji] || '#334155';
+    recsList.appendChild(div);
+  });
+
+  // Update map marker color
+  if (currentMarker) {
+    currentMarker.setStyle({ color: color, fillColor: color });
+  }
+
+  // Show panels
+  document.getElementById('resultPanel').style.display = 'block';
+  document.getElementById('recsPanel').style.display   = 'block';
+}
+</script>
+</body>
+</html>

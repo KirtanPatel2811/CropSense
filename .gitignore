@@ -1,0 +1,23 @@
+# All data
+data/
+
+# Checkpoints
+checkpoints/
+
+# ML tracking
+mlruns/
+mlflow.db
+
+# Cache
+.weather_cache.sqlite
+__pycache__/
+*.pyc
+*.pyo
+
+# Large files
+*.npz
+*.npy
+*.tif
+*.tiff
+*.pt
+*.sqlite
